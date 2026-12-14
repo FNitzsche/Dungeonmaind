@@ -225,10 +225,12 @@ def generate_map(
                     kind=location_kind(name, generic_words),
                     first_seen=event.start_time,
                     last_seen=max(event.start_time, event.end_time),
+                    source_event_ids=[event.id],
                 )
             else:
                 node.mentions += 1
                 node.last_seen = max(node.last_seen, event.end_time)
+                node.source_event_ids.append(event.id)
 
     for node in nodes.values():
         node.aliases = aliases.get(node.name, [])
@@ -258,6 +260,7 @@ def generate_map(
 
             if key in facts:
                 facts[key].count += 1
+                facts[key].source_event_ids.extend(candidate.event_ids)
                 continue
 
             facts[key] = MapEdge(
@@ -267,6 +270,7 @@ def generate_map(
                 relation=relation,
                 evidence=candidate.text[:2000],
                 timestamp=candidate.timestamp,
+                source_event_ids=candidate.event_ids.copy(),
             )
 
     # Conflicting descriptions of one pair (north_of here, inside there): keep
@@ -294,7 +298,7 @@ def generate_map(
         if edge.relation == SpatialRelation.travelled_to
     }
     confirmed: set[str] = set()
-    journey: list[tuple[str, bool, str, float]] = []
+    journey: list[tuple[str, bool, str, float, str]] = []
 
     for event in sorted(located, key=lambda e: e.start_time):
         if not is_travel_event(event):
@@ -324,9 +328,11 @@ def generate_map(
                 continue
             stops.add(node_id)
             if node_id in nodes and (not journey or journey[-1][0] != node_id):
-                journey.append((node_id, destination, sentence, event.start_time))
+                journey.append((node_id, destination, sentence, event.start_time, event.id))
 
-    for (source_id, *_), (target_id, destination, sentence, timestamp) in zip(journey, journey[1:]):
+    for previous, current in zip(journey, journey[1:]):
+        source_id, _, _, _, source_event_id = previous
+        target_id, destination, sentence, timestamp, target_event_id = current
         if not destination or source_id == target_id:
             continue
 
@@ -337,6 +343,7 @@ def generate_map(
 
         edge_id = make_edge_id(source_id, SpatialRelation.travelled_to, target_id)
         existing = edges.get(edge_id)
+        event_ids = [source_event_id, target_event_id]
 
         if existing is None:
             edges[edge_id] = MapEdge(
@@ -346,13 +353,19 @@ def generate_map(
                 relation=SpatialRelation.travelled_to,
                 evidence=sentence[:2000],
                 timestamp=timestamp,
+                source_event_ids=event_ids,
             )
             confirmed.add(edge_id)
-        elif edge_id not in confirmed:
-            # First journey sighting of a stated movement is the same trip.
-            confirmed.add(edge_id)
         else:
-            existing.count += 1
+            existing.source_event_ids.extend(event_ids)
+            if edge_id in confirmed:
+                existing.count += 1
+            else:
+                # First journey sighting of a stated movement is the same trip.
+                confirmed.add(edge_id)
+
+    for item in chain(nodes.values(), edges.values()):
+        item.source_event_ids = sorted(set(item.source_event_ids))
 
     return MapData(
         nodes=sorted(nodes.values(), key=lambda node: (-node.mentions, node.name)),

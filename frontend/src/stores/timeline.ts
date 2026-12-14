@@ -51,6 +51,10 @@ export const useTimelineStore = defineStore('timeline', () => {
     )
   }
 
+  function filterByEventIds(eventIds: ReadonlySet<string>): TimelineEvent[] {
+    return filteredEvents.value.filter((event) => eventIds.has(event.id))
+  }
+
   async function loadTimeline(): Promise<void> {
     loading.value = true
     error.value = null
@@ -98,6 +102,7 @@ export const useTimelineStore = defineStore('timeline', () => {
     searchQuery,
     filteredEvents,
     filterByLocation,
+    filterByEventIds,
     loadTimeline,
     regenerateTimeline,
     clearFilters,

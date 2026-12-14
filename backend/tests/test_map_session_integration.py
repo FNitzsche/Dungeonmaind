@@ -71,6 +71,12 @@ class SessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
             source_segments=[dict(text="A cave east of the river.", start_time=5, end_time=10)],
             created_at="2026-10-17T10:00:00Z", updated_at="2026-10-17T10:01:00Z",
         )]
+        for node in self.graph.nodes:
+            if node.name in self.events[0].locations:
+                node.source_event_ids = [self.events[0].id]
+        for edge in self.graph.edges:
+            if edge.id == "cave:east_of:river":
+                edge.source_event_ids = [self.events[0].id]
         self.reset_views()
         self.life = integration.SessionLifecycle()
         for name, value in (("get_map_store", self.map), ("get_timeline_store", self.timeline),
@@ -190,6 +196,9 @@ class SessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.json()["id"], str(self.leader.id))
         self.assertEqual(response.json()["backend_url"], "http://test")
         self.assert_original_views()
+        stored_map = await self.client.get("/map")
+        self.assertEqual(stored_map.status_code, 200, stored_map.text)
+        self.assertEqual(stored_map.json(), self.graph.model_dump(mode="json"))
         self.assertEqual(settings.app_name, "Saved campaign")
         self.assertEqual(settings.backend_root_path, str(self.root))
         self.assertEqual((Path(settings.chroma_db_path) / "evidence.txt").read_text(), "Saved transcript")
@@ -238,6 +247,18 @@ class SessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post("/exportImport/import", json=self.body)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.map.get_map(), MapData())
+        self.assertEqual(self.timeline.list_events(), self.events)
+
+    async def test_legacy_map_snapshot_without_event_ids_still_imports(self):
+        await self.export()
+        snapshot = BACKEND_DIR / "tests/data/map_sample.json"
+        shutil.copyfile(snapshot, self.folder / "geographic_map.json")
+        response = await self.client.post("/exportImport/import", json=self.body)
+        self.assertEqual(response.status_code, 200, response.text)
+        restored_map = self.map.get_map()
+        self.assertTrue(restored_map.nodes and restored_map.edges)
+        for item in [*restored_map.nodes, *restored_map.edges]:
+            self.assertEqual(item.source_event_ids, [])
         self.assertEqual(self.timeline.list_events(), self.events)
 
     async def test_invalid_saved_files_cancel_before_active_mutation(self):
@@ -682,6 +703,7 @@ class SessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(self.map.get_map(), MapData())
         self.assertEqual(self.timeline.list_events()[0].locations, self.events[0].locations)
+        self.assertNotEqual(self.timeline.list_events()[0].id, self.events[0].id)
 
     async def test_config_transcript_deletion_invalidates_views(self):
         request = ConfigRequest(

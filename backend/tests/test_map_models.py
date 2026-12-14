@@ -50,6 +50,11 @@ class MapSampleTests(unittest.TestCase):
             self.assertIn(edge.source, node_ids)
             self.assertIn(edge.target, node_ids)
 
+    def test_legacy_sample_defaults_to_empty_source_event_ids(self):
+        data = MapData.model_validate(self.raw)
+        for item in [*data.nodes, *data.edges]:
+            self.assertEqual(item.source_event_ids, [])
+
     def test_sample_ids_match_the_deterministic_rule(self):
         data = MapData.model_validate(self.raw)
         for node in data.nodes:

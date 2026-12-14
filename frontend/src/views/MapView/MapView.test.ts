@@ -94,6 +94,22 @@ describe('map API boundary', () => {
     }
   })
 
+  it('accepts optional source event IDs on nodes and edges and rejects non-string entries', () => {
+    const source_event_ids = ['first', 'second']
+    const node = { ...mapSample.nodes[0]!, source_event_ids }
+    const edge = { ...mapSample.edges[0]!, source_event_ids }
+    const map = { ...mapSample, nodes: [node], edges: [edge] }
+    expect(parseMapData(map)).toEqual(map)
+    expect(parseMapData(mapSample).nodes[0]?.source_event_ids).toBeUndefined()
+    expect(parseMapData(mapSample).edges[0]?.source_event_ids).toBeUndefined()
+    expect(() => parseMapData({ ...map, nodes: [{ ...node, source_event_ids: [42] }] })).toThrow(
+      'unsupported map format',
+    )
+    expect(() => parseMapData({ ...map, edges: [{ ...edge, source_event_ids: 'first' }] })).toThrow(
+      'unsupported map format',
+    )
+  })
+
   it('reports unavailable endpoints and backend validation details', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ detail: 'Not Found' }, { status: 404 }))
     await expect(fetchMap()).rejects.toThrow('not available on this backend yet')

@@ -183,7 +183,12 @@ function setSampleMode(sample: boolean): void {
           <RouterLink
             v-if="location.name.trim()"
             class="button-link"
-            :to="{ name: 'timeline', query: { location: location.name } }"
+            :to="{
+              name: 'timeline',
+              query: location.source_event_ids?.length
+                ? { location: location.name, eventId: location.source_event_ids }
+                : { location: location.name },
+            }"
           >
             View timeline events
           </RouterLink>

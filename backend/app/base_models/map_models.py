@@ -125,6 +125,11 @@ class MapNode(BaseModel):
         description="Other surface forms of the same place",
     )
 
+    source_event_ids: list[str] = Field(
+        default_factory=list,
+        description="Timeline events that contributed this location",
+    )
+
     mentions: int = Field(
         default=1,
         ge=1,
@@ -188,6 +193,11 @@ class MapEdge(BaseModel):
         default=1,
         ge=1,
         description="How often this relation was observed (journey traversals)",
+    )
+
+    source_event_ids: list[str] = Field(
+        default_factory=list,
+        description="Timeline events that contributed evidence for this relationship",
     )
 
 

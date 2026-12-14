@@ -91,6 +91,18 @@ class NodeTests(unittest.TestCase):
         ravenwatch = next(n for n in data.nodes if n.id == "castle-ravenwatch")
         self.assertIn("the castle", ravenwatch.aliases)
         self.assertEqual(ravenwatch.mentions, 2)
+        self.assertEqual(ravenwatch.source_event_ids, ["e3", "e4"])
+
+    def test_repeated_spellings_in_one_event_only_contribute_its_id_once(self):
+        events = [
+            event("z", "dialogue", 0.0, 5.0, ["Castle Ravenwatch", "the castle", "the castle"],
+                  "The party discussed Castle Ravenwatch and its guards."),
+            event("a", "dialogue", 10.0, 15.0, ["the castle"],
+                  "The guards waited at the castle."),
+        ]
+        node, = generate(events, []).nodes
+        self.assertEqual(node.mentions, 2)
+        self.assertEqual(node.source_event_ids, ["a", "z"])
 
     def test_timestamps_come_from_the_events(self):
         ravenwatch = next(n for n in generate().nodes if n.id == "castle-ravenwatch")
@@ -115,6 +127,18 @@ class RelationTests(unittest.TestCase):
         self.assertEqual(len(east), 1)
         self.assertEqual((east[0].source, east[0].target), ("cave", "river"))
         self.assertIn("east of the river", east[0].evidence)
+        self.assertEqual(east[0].source_event_ids, ["e2"])
+
+    def test_shared_candidate_keeps_all_events_whose_windows_reach_it(self):
+        text = "Neverwinter lies north of Waterdeep."
+        events = [
+            event("z", "discovery", 0.0, 5.0, ["Neverwinter", "Waterdeep"], text),
+            event("a", "discovery", 2.0, 5.0, ["Waterdeep", "Neverwinter"], text),
+            event("mention-only", "dialogue", 2.0, 5.0, ["Waterdeep"], "Waterdeep has busy markets."),
+        ]
+        edge, = generate(events, [FakeDocument(text, 0.0, 5.0)]).edges
+        self.assertEqual(edge.count, 1)
+        self.assertEqual(edge.source_event_ids, ["a", "z"])
 
     def test_relation_stated_just_outside_the_event_is_found(self):
         events = [event("n1", "dialogue", 50.0, 58.0, ["Neverwinter", "Waterdeep"],
@@ -153,7 +177,7 @@ class RelationTests(unittest.TestCase):
     def test_one_fact_phrased_both_ways_is_one_edge(self):
         events = [
             event("a1", "discovery", 0.0, 5.0, ["Neverwinter", "Waterdeep"],
-                  "Neverwinter lies north of Waterdeep."),
+                  "Neverwinter lies north of Waterdeep. Neverwinter is north of Waterdeep."),
             event("a2", "discovery", 10.0, 15.0, ["Neverwinter", "Waterdeep"],
                   "Waterdeep sits south of Neverwinter."),
         ]
@@ -164,7 +188,8 @@ class RelationTests(unittest.TestCase):
             (relations[0].source, relations[0].relation, relations[0].target),
             ("neverwinter", SpatialRelation.north_of, "waterdeep"),
         )
-        self.assertEqual(relations[0].count, 2)
+        self.assertEqual(relations[0].count, 3)
+        self.assertEqual(relations[0].source_event_ids, ["a1", "a2"])
 
     def test_conflicting_descriptions_keep_the_most_repeated(self):
         events = [
@@ -172,17 +197,46 @@ class RelationTests(unittest.TestCase):
             event("c2", "discovery", 10.0, 15.0, ["shrine", "grove"], "The shrine stands inside the grove."),
             event("c3", "discovery", 20.0, 25.0, ["shrine", "grove"], "The shrine lies inside the grove."),
         ]
-        relations = {e.relation for e in generate(events, []).edges}
-        self.assertEqual(relations, {SpatialRelation.inside})
+        edge, = generate(events, []).edges
+        self.assertEqual(edge.relation, SpatialRelation.inside)
+        self.assertEqual(edge.source_event_ids, ["c2", "c3"])
 
 
 class JourneyTests(unittest.TestCase):
     def test_journey_follows_travel_events_only(self):
-        journeys = edge_set(generate(), SpatialRelation.travelled_to)
-        self.assertIn(("waterdeep", "blackwood-forest"), journeys)
-        self.assertIn(("blackwood-forest", "tavern"), journeys)
+        journeys = {(edge.source, edge.target): edge for edge in generate().edges
+                    if edge.relation == SpatialRelation.travelled_to}
+        self.assertEqual(journeys["waterdeep", "blackwood-forest"].source_event_ids, ["e1"])
+        self.assertEqual(journeys["blackwood-forest", "tavern"].source_event_ids, ["e1", "e3"])
         # The cave scene is a discovery, not a journey.
         self.assertNotIn(("river", "tavern"), journeys)
+
+    def test_repeated_journeys_merge_only_the_events_that_supplied_stops(self):
+        events = [
+            event("leave-first", "travel", 0, 5, ["Waterdeep"], "The party left Waterdeep at dawn."),
+            event("mention", "dialogue", 5, 10, ["Waterdeep"], "They talked about Waterdeep."),
+            event("reach-first", "travel", 10, 15, ["Fandolin"], "They reached Fandolin that night."),
+            event("leave-second", "travel", 20, 25, ["Waterdeep"], "The party left Waterdeep again."),
+            event("reach-second", "travel", 30, 35, ["Fandolin"], "They reached Fandolin again."),
+        ]
+        edge, = generate(events, []).edges
+        self.assertEqual((edge.source, edge.target), ("waterdeep", "fandolin"))
+        self.assertEqual(edge.count, 2)
+        self.assertEqual(
+            edge.source_event_ids, ["leave-first", "leave-second", "reach-first", "reach-second"],
+        )
+
+    def test_journey_confirmation_adds_sources_to_a_stated_trip_without_counting_it_twice(self):
+        events = [
+            event("departure", "travel", 0, 5, ["Waterdeep"], "The party left Waterdeep at dawn."),
+            event("trip", "travel", 10, 15, ["Waterdeep", "Fandolin"],
+                  "The party travelled from Waterdeep to Fandolin."),
+        ]
+        edge, = generate(events, []).edges
+        self.assertEqual((edge.source, edge.target), ("waterdeep", "fandolin"))
+        self.assertEqual(edge.relation, SpatialRelation.travelled_to)
+        self.assertEqual(edge.count, 1)
+        self.assertEqual(edge.source_event_ids, ["departure", "trip"])
 
     def test_movement_phrasing_outside_travel_events_is_not_a_journey(self):
         text = "The road from Waterdeep to Neverwinter was closed by the guard."

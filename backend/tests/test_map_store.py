@@ -21,14 +21,14 @@ def populated_map():
         nodes=[
             dict(id="waterdeep", name="Waterdeep", kind="named",
                  aliases=["the City of Splendors"], mentions=3,
-                 first_seen=1.5, last_seen=30.0),
+                 first_seen=1.5, last_seen=30.0, source_event_ids=["e1", "e2"]),
             dict(id="cave", name="Höhle", kind="generic", aliases=[],
                  mentions=2, first_seen=12.0, last_seen=25.5),
         ],
         edges=[
             dict(id="waterdeep:near:cave", source="waterdeep", target="cave",
                  relation="near", evidence="Waterdeep is near the Höhle.",
-                 timestamp=12.0, confidence=0.9, count=2),
+                 timestamp=12.0, confidence=0.9, count=2, source_event_ids=["e2"]),
         ],
         source_segment_count=7,
         generated_at="2026-10-17T10:00:00+00:00",

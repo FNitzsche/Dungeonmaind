@@ -19,19 +19,38 @@ const locationFilter = computed(() => {
   const location = route.query.location
   return typeof location === 'string' ? location.trim() : ''
 })
-const visibleEvents = computed(() => timelineStore.filterByLocation(locationFilter.value))
+const sourceEventIds = computed(() => {
+  const query = route.query.eventId
+  if (query === undefined) return null
 
-function clearLocationFilter(): void {
-  if (!('location' in route.query)) return
+  const ids = Array.isArray(query) ? query : [query]
+  return new Set(ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))
+})
+const visibleEvents = computed(() =>
+  sourceEventIds.value
+    ? timelineStore.filterByEventIds(sourceEventIds.value)
+    : timelineStore.filterByLocation(locationFilter.value),
+)
+const missingSourceEventCount = computed(() => {
+  const ids = sourceEventIds.value
+  if (!ids?.size) return 0
+
+  const available = new Set(timelineStore.events.map((event) => event.id))
+  return [...ids].filter((id) => !available.has(id)).length
+})
+
+function clearMapFilter(): void {
+  if (!('location' in route.query) && !('eventId' in route.query)) return
 
   const query = { ...route.query }
   delete query.location
+  delete query.eventId
   void router.push({ query, hash: route.hash })
 }
 
 function clearFilters(): void {
   timelineStore.clearFilters()
-  clearLocationFilter()
+  clearMapFilter()
 }
 
 const categories: Array<{
@@ -182,11 +201,22 @@ onMounted(() => {
         Clear filters
       </button>
 
-      <div v-if="locationFilter" class="location-filter">
-        <span>Location: <strong>{{ locationFilter }}</strong></span>
-        <button type="button" class="clear-button" @click="clearLocationFilter">
-          Remove location filter
+      <div v-if="sourceEventIds || locationFilter" class="location-filter">
+        <span v-if="sourceEventIds">
+          Map source events
+          <template v-if="locationFilter">for <strong>{{ locationFilter }}</strong></template>
+        </span>
+        <span v-else>Location: <strong>{{ locationFilter }}</strong></span>
+        <button type="button" class="clear-button" @click="clearMapFilter">
+          {{ sourceEventIds ? 'Remove source event filter' : 'Remove location filter' }}
         </button>
+        <p
+          v-if="sourceEventIds && missingSourceEventCount > 0 && missingSourceEventCount < sourceEventIds.size
+            && !timelineStore.loading && !timelineStore.error"
+          role="status"
+        >
+          Some linked source events are missing from the current timeline.
+        </p>
       </div>
     </section>
 
@@ -221,7 +251,16 @@ onMounted(() => {
     <section v-else class="empty-state">
       <div class="empty-icon">📜</div>
       <h2>No timeline events found</h2>
-      <p v-if="locationFilter">
+      <p v-if="sourceEventIds && !sourceEventIds.size">
+        This map link contains no source event IDs.
+      </p>
+      <p v-else-if="sourceEventIds && missingSourceEventCount === sourceEventIds.size">
+        None of the linked source events are available in the current timeline.
+      </p>
+      <p v-else-if="sourceEventIds">
+        No linked source events match the active filters.
+      </p>
+      <p v-else-if="locationFilter">
         No events match the active filters for {{ locationFilter }}.
       </p>
       <p v-else-if="timelineStore.events.length">
@@ -232,7 +271,7 @@ onMounted(() => {
       </p>
 
       <button
-        v-if="!locationFilter"
+        v-if="!sourceEventIds && !locationFilter"
         type="button"
         class="generate-button"
         :disabled="timelineStore.loading"

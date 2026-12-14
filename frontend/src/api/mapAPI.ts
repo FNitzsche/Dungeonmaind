@@ -17,6 +17,7 @@ export interface MapNode {
   id: string
   name: string
   aliases?: string[]
+  source_event_ids?: string[]
   mentions: number
   first_seen: number
   last_seen: number
@@ -29,6 +30,7 @@ export interface MapEdge {
   relation: MapRelation
   evidence: string
   timestamp: number
+  source_event_ids?: string[]
 }
 
 export interface MapData {
@@ -54,6 +56,12 @@ function isGeneratedAt(value: unknown): value is string | null | undefined {
   return value === undefined || value === null || typeof value === 'string'
 }
 
+function isOptionalStringArray(value: unknown): value is string[] | undefined {
+  return (
+    value === undefined || (Array.isArray(value) && value.every((item) => typeof item === 'string'))
+  )
+}
+
 const relations: MapRelation[] = [
   'north_of',
   'south_of',
@@ -71,8 +79,8 @@ function isMapNode(value: unknown): value is MapNode {
     isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
-    (value.aliases === undefined ||
-      (Array.isArray(value.aliases) && value.aliases.every((alias) => typeof alias === 'string'))) &&
+    isOptionalStringArray(value.aliases) &&
+    isOptionalStringArray(value.source_event_ids) &&
     isCount(value.mentions) &&
     isTimestamp(value.first_seen) &&
     isTimestamp(value.last_seen)
@@ -87,7 +95,8 @@ function isMapEdge(value: unknown): value is MapEdge {
     typeof value.target === 'string' &&
     relations.some((relation) => relation === value.relation) &&
     typeof value.evidence === 'string' &&
-    isTimestamp(value.timestamp)
+    isTimestamp(value.timestamp) &&
+    isOptionalStringArray(value.source_event_ids)
   )
 }
 

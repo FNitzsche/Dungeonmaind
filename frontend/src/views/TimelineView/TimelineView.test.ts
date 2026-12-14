@@ -87,6 +87,7 @@ describe('timeline location filter', () => {
     await flushPromises()
 
     expect(router.currentRoute.value.query.location).toBe(location)
+    expect(router.currentRoute.value.query.eventId).toBeUndefined()
     expect(visibleTitles()).toEqual(['Arrival', 'Departure', 'Parley'])
 
     const url = router.currentRoute.value.fullPath
@@ -149,6 +150,91 @@ describe('timeline location filter', () => {
       expect(generateTimeline).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('timeline source event filter', () => {
+  it('uses the legacy location filter when the saved node has an empty source ID list', async () => {
+    vi.mocked(fetchMap).mockResolvedValue({
+      nodes: [{
+        id: 'keep', name: location, mentions: 2, first_seen: 0, last_seen: 30,
+        source_event_ids: [],
+      }],
+      edges: [],
+      source_segment_count: events.length,
+    })
+    const router = await openPage('/map')
+    await wrapper.get('.index-list button').trigger('click')
+    await wrapper.get('.details-panel a').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ location })
+    expect(visibleTitles()).toEqual(['Arrival', 'Departure', 'Parley'])
+  })
+
+  it('prefers source IDs through navigation, refresh, history, and filter clearing', async () => {
+    const sourceIds = ['Arrival', 'Parley', 'Campfire']
+    vi.mocked(fetchMap).mockResolvedValue({
+      nodes: [{
+        id: 'keep', name: location, mentions: 3, first_seen: 0, last_seen: 30,
+        source_event_ids: sourceIds,
+      }],
+      edges: [],
+      source_segment_count: events.length,
+    })
+    const router = await openPage('/map')
+    await wrapper.get('.index-list button').trigger('click')
+    await wrapper.get('.details-panel a').trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query).toEqual({ location, eventId: sourceIds })
+    expect(visibleTitles()).toEqual(sourceIds)
+
+    const refreshedUrl = router.currentRoute.value.fullPath
+    wrapper.unmount()
+    const refreshedRouter = await openPage(refreshedUrl)
+    expect(wrapper.get('.location-filter').text()).toContain(`Map source events for ${location}`)
+    expect(visibleTitles()).toEqual(sourceIds)
+    await wrapper.get('select').setValue('travel')
+    expect(visibleTitles()).toEqual(['Arrival', 'Campfire'])
+    await wrapper.get('input[type="search"]').setValue('arrival')
+    expect(visibleTitles()).toEqual(['Arrival'])
+
+    await wrapper.get('.location-filter button').trigger('click')
+    await flushPromises()
+    expect(refreshedRouter.currentRoute.value.query).toEqual({})
+    expect(visibleTitles()).toEqual(['Arrival', `Arrival near ${location}`])
+    refreshedRouter.back()
+    await flushPromises()
+    expect(visibleTitles()).toEqual(['Arrival'])
+    refreshedRouter.forward()
+    await flushPromises()
+    expect(visibleTitles()).toEqual(['Arrival', `Arrival near ${location}`])
+    refreshedRouter.back()
+    await flushPromises()
+    await wrapper.get('.timeline-controls > .clear-button').trigger('click')
+    await flushPromises()
+    expect(visibleTitles()).toEqual(events.map(({ title }) => title))
+    expect(generateMap).not.toHaveBeenCalled()
+    expect(generateTimeline).not.toHaveBeenCalled()
+  })
+
+  it('reports absent IDs while showing only available source events', async () => {
+    await openPage(`${initialUrl}&eventId=Arrival&eventId=stale&eventId=Arrival`)
+    expect(visibleTitles()).toEqual(['Arrival'])
+    expect(wrapper.get('.location-filter [role="status"]').text()).toContain(
+      'Some linked source events are missing',
+    )
+    await wrapper.get('select').setValue('dialogue')
+    expect(wrapper.get('.empty-state').text()).toContain('No linked source events match')
+  })
+
+  it.each([
+    ['&eventId=stale', 'None of the linked source events are available'],
+    ['&eventId=', 'This map link contains no source event IDs'],
+  ])('shows an explicit empty state for %s without using the location name', async (query, message) => {
+    await openPage(initialUrl + query)
+    expect(visibleTitles()).toEqual([])
+    expect(wrapper.get('.empty-state').text()).toContain(message)
+  })
 })
 
 describe('timeline links to the campaign map', () => {
