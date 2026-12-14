@@ -214,5 +214,18 @@ describe('MapGraph', () => {
     expect(instances[1]!.destroyed()).toBe(true)
     expect(instances[2]!.getElementById('sample-village')).toHaveLength(1)
     expect(wrapper.get('[aria-label="Selection details"]').text()).toContain('Select a location')
+
+    await wrapper.setProps({ locationRequest: { nodeId: 'second:a' } })
+    const linkedGraph = instances[3]!
+    expect(linkedGraph.getElementById('second:a').hasClass('highlighted')).toBe(true)
+    expect(wrapper.get('.details-panel h3').text()).toBe('Second area')
+    expect(wrapper.get('[aria-pressed="true"]').text()).toBe('Second area')
+
+    await wrapper.get('.details-heading button').trigger('click')
+    expect(linkedGraph.elements('.highlighted')).toHaveLength(0)
+    expect(wrapper.get('.details-panel h3').text()).toBe('Selection details')
+
+    await wrapper.setProps({ locationRequest: { nodeId: 'second:a' } })
+    expect(linkedGraph.getElementById('second:a').hasClass('highlighted')).toBe(true)
   })
 })

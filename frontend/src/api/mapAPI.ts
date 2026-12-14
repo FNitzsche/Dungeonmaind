@@ -16,6 +16,7 @@ export type MapRelation =
 export interface MapNode {
   id: string
   name: string
+  aliases?: string[]
   mentions: number
   first_seen: number
   last_seen: number
@@ -70,6 +71,8 @@ function isMapNode(value: unknown): value is MapNode {
     isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
+    (value.aliases === undefined ||
+      (Array.isArray(value.aliases) && value.aliases.every((alias) => typeof alias === 'string'))) &&
     isCount(value.mentions) &&
     isTimestamp(value.first_seen) &&
     isTimestamp(value.last_seen)

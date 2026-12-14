@@ -4,7 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 
 import { mapSample } from '@/fixtures/mapSample'
 import { useMapStore } from '@/stores/map'
+import { normalizeLocationName } from '@/utils/locationName'
 import MapGraph from './components/MapGraph.vue'
+
+type LocationMatch = { status: 'found'; nodeId: string } | { status: 'missing' | 'ambiguous' }
 
 const router = useRouter()
 const route = useRoute()
@@ -12,6 +15,26 @@ const mapStore = useMapStore()
 const sampleMode = computed(() => route.query.demo === 'sample')
 const busy = computed(() => mapStore.loading || mapStore.generating)
 const displayedMap = computed(() => (sampleMode.value ? mapSample : mapStore.mapData))
+const requestedLocation = computed(() => {
+  const location = route.query.location
+  return !sampleMode.value && typeof location === 'string' ? location.trim() : ''
+})
+const locationMatch = computed<LocationMatch | undefined>(() => {
+  const requestedName = normalizeLocationName(requestedLocation.value)
+  const nodes = mapStore.mapData?.nodes
+  if (!requestedName || !nodes || busy.value || mapStore.error) return
+
+  const canonicalMatches = nodes.filter(({ name }) => normalizeLocationName(name) === requestedName)
+  const matches = canonicalMatches.length
+    ? canonicalMatches
+    : nodes.filter(({ aliases }) =>
+        aliases?.some((alias) => normalizeLocationName(alias) === requestedName),
+      )
+
+  if (matches.length > 1) return { status: 'ambiguous' }
+  const [node] = matches
+  return node ? { status: 'found', nodeId: node.id } : { status: 'missing' }
+})
 const generatedWithoutPlaces = computed(
   () =>
     !sampleMode.value &&
@@ -72,6 +95,20 @@ function setSampleMode(sample: boolean): void {
         </button>
       </template>
     </section>
+
+    <p
+      v-if="locationMatch?.status === 'missing' || locationMatch?.status === 'ambiguous'"
+      class="status-panel"
+      role="status"
+    >
+      <template v-if="locationMatch.status === 'ambiguous'">
+        More than one location on the campaign map matches “{{ requestedLocation }}”.
+        Choose a location from the map index.
+      </template>
+      <template v-else>
+        “{{ requestedLocation }}” was not found on the current campaign map.
+      </template>
+    </p>
 
     <section v-if="!sampleMode && busy" class="status-panel" role="status" aria-live="polite">
       {{ mapStore.generating ? 'Generating the geographic map…' : 'Loading the geographic map…' }}
@@ -137,7 +174,11 @@ function setSampleMode(sample: boolean): void {
         {{ displayedMap.nodes.length }} locations · {{ displayedMap.edges.length }} relationships ·
         {{ displayedMap.source_segment_count }} source segments
       </p>
-      <MapGraph :key="sampleMode ? 'sample' : 'session'" :data="displayedMap">
+      <MapGraph
+        :key="sampleMode ? 'sample' : 'session'"
+        :data="displayedMap"
+        :location-request="locationMatch?.status === 'found' ? locationMatch : undefined"
+      >
         <template v-if="!sampleMode" #location-actions="{ location }">
           <RouterLink
             v-if="location.name.trim()"

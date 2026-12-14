@@ -6,7 +6,10 @@ import { buildMapLayout, formatSessionTime } from './mapGraph'
 
 type Selection = { kind: 'node' | 'edge'; id: string }
 
-const props = defineProps<{ data: MapData }>()
+const props = defineProps<{
+  data: MapData
+  locationRequest?: { nodeId: string } | undefined
+}>()
 const container = ref<HTMLDivElement | null>(null)
 const detailsPanel = ref<HTMLElement | null>(null)
 const selection = ref<Selection | null>(null)
@@ -218,6 +221,18 @@ watch(
     clearSelection()
   },
   { deep: true },
+)
+watch(
+  () => props.locationRequest,
+  (request, previous) => {
+    if (request) {
+      select('node', request.nodeId)
+      revealDetails()
+    } else if (previous) {
+      clearSelection()
+    }
+  },
+  { immediate: true },
 )
 watch(activeArea, renderGraph, { flush: 'post' })
 watch(selection, highlightSelection)

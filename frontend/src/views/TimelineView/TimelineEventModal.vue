@@ -1,9 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { TimelineEvent } from '@/api/timelineAPI'
 
-defineProps<{
+const props = defineProps<{
   event: TimelineEvent
 }>()
+
+const locations = computed(() => {
+  const names = props.event.locations.map((name) => name.trim()).filter(Boolean)
+  return [...new Set(names)]
+})
 
 const emit = defineEmits<{
   close: []
@@ -61,13 +67,17 @@ function formatTime(seconds: number): string {
         <div class="dnd-details-grid">
           <div>
             <h3>Locations</h3>
-            <p>
-              {{
-                event.locations.length
-                  ? event.locations.join(', ')
-                  : 'None detected'
-              }}
-            </p>
+            <ul v-if="locations.length" class="dnd-location-links">
+              <li v-for="location in locations" :key="location">
+                <RouterLink
+                  :to="{ name: 'map', query: { location } }"
+                  :aria-label="`Open ${location} on the campaign map`"
+                >
+                  {{ location }}
+                </RouterLink>
+              </li>
+            </ul>
+            <p v-else>None detected</p>
           </div>
 
           <div>
@@ -220,6 +230,17 @@ function formatTime(seconds: number): string {
 
 .dnd-details-grid p {
   margin: 0;
+}
+
+.dnd-location-links {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.dnd-location-links a {
+  color: #69391f;
+  text-decoration: underline;
 }
 
 .dnd-source-section {

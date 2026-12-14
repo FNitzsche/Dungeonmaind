@@ -150,3 +150,62 @@ describe('timeline location filter', () => {
     },
   )
 })
+
+describe('timeline links to the campaign map', () => {
+  it('links each detected location and restores the requested unplaced location from the URL', async () => {
+    vi.mocked(fetchMap).mockResolvedValue({
+      nodes: [
+        { id: 'keep', name: location, mentions: 2, first_seen: 0, last_seen: 30 },
+        { id: 'elsewhere', name: 'Elsewhere', mentions: 1, first_seen: 5, last_seen: 5 },
+      ],
+      edges: [],
+      source_segment_count: events.length,
+    })
+    const router = await openPage('/timeline')
+    await wrapper.get('[aria-label="Open details for Arrival"]').trigger('click')
+
+    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('[role="dialog"] a'))
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Elsewhere',
+      'CAFE\u0301  &\t OLD KEEP',
+    ])
+    const destinations = links.map((link) => router.resolve(link.getAttribute('href')!))
+    expect(destinations.map(({ path, query }) => [path, query.location])).toEqual([
+      ['/map', 'Elsewhere'],
+      ['/map', 'CAFE\u0301  &\t OLD KEEP'],
+    ])
+    links[1]!.click()
+    await flushPromises()
+
+    const selectedLocation = () => wrapper.get('.details-panel h3').text()
+    expect(router.currentRoute.value.name).toBe('map')
+    expect(selectedLocation()).toBe(location)
+    expect(wrapper.get('[aria-label="Unplaced locations"] [aria-pressed="true"]').text()).toBe(
+      location,
+    )
+    expect(wrapper.get('.details-panel a').text()).toBe('View timeline events')
+
+    const url = router.currentRoute.value.fullPath
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('timeline')
+    router.forward()
+    await flushPromises()
+    expect(selectedLocation()).toBe(location)
+
+    await router.push(destinations[0]!.fullPath)
+    expect(selectedLocation()).toBe('Elsewhere')
+    router.back()
+    await flushPromises()
+    expect(selectedLocation()).toBe(location)
+    router.forward()
+    await flushPromises()
+    expect(selectedLocation()).toBe('Elsewhere')
+
+    wrapper.unmount()
+    await openPage(url)
+    expect(selectedLocation()).toBe(location)
+    expect(generateMap).not.toHaveBeenCalled()
+    expect(generateTimeline).not.toHaveBeenCalled()
+  })
+})

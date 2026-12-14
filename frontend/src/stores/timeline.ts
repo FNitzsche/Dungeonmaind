@@ -7,10 +7,7 @@ import {
   type TimelineCategory,
   type TimelineEvent,
 } from '@/api/timelineAPI'
-
-function normalizeLocation(location: string): string {
-  return location.trim().replace(/\s+/g, ' ').toLowerCase().normalize('NFC')
-}
+import { normalizeLocationName } from '@/utils/locationName'
 
 export const useTimelineStore = defineStore('timeline', () => {
   const events = ref<TimelineEvent[]>([])
@@ -46,11 +43,11 @@ export const useTimelineStore = defineStore('timeline', () => {
   })
 
   function filterByLocation(location: string): TimelineEvent[] {
-    const normalized = normalizeLocation(location)
+    const normalized = normalizeLocationName(location)
     if (!normalized) return filteredEvents.value
 
     return filteredEvents.value.filter((event) =>
-      event.locations.some((name) => normalizeLocation(name) === normalized),
+      event.locations.some((name) => normalizeLocationName(name) === normalized),
     )
   }
 
