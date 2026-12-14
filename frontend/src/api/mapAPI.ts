@@ -34,6 +34,7 @@ export interface MapData {
   nodes: MapNode[]
   edges: MapEdge[]
   source_segment_count: number
+  generated_at?: string | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -46,6 +47,10 @@ function isCount(value: unknown): value is number {
 
 function isTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function isGeneratedAt(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === 'string'
 }
 
 const relations: MapRelation[] = [
@@ -93,18 +98,21 @@ export function parseMapData(value: unknown): MapData {
     !value.nodes.every(isMapNode) ||
     !Array.isArray(value.edges) ||
     !value.edges.every(isMapEdge) ||
-    !isCount(value.source_segment_count)
+    !isCount(value.source_segment_count) ||
+    !isGeneratedAt(value.generated_at)
   ) {
     throw new Error(
       'The backend returned an unsupported map format. Please check the map API version.',
     )
   }
 
-  return {
+  const map: MapData = {
     nodes: value.nodes,
     edges: value.edges,
     source_segment_count: value.source_segment_count,
   }
+  if (value.generated_at !== undefined) map.generated_at = value.generated_at
+  return map
 }
 
 async function parseError(response: Response): Promise<string> {

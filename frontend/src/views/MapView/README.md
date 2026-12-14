@@ -6,8 +6,16 @@ The campaign map uses the existing `MapData` contract and has a sample demo with
 
 - `/map` loads session data with GET `/map`. It never generates automatically.
 - **Generate Map** sends one bodyless POST `/map/generate`. Loading/generating disable API actions and the mode switch; overlapping requests are prevented.
-- Missing APIs, network errors, and unsupported responses show an explicit error with **Retry loading**. They never trigger a sample fallback.
-- `{ "nodes": [], "edges": [], "source_segment_count": 0 }` shows the empty state.
+- Errors never trigger a sample fallback. The error panel depends on which request failed:
+  - Loading (GET `/map`): missing APIs, network errors, and unsupported responses show **Could not retrieve the geographic map** with the error and **Retry loading**.
+  - Generating (POST `/map/generate`): the page shows **Could not generate the map** with the error, a reminder to check that the timeline has been generated, and **Retry generating**, which sends the POST again.
+
+  While either error is shown, the error panel replaces the map, even if a previous map is still stored.
+- A map with no nodes or edges shows one of two empty states, chosen by `generated_at` and `source_segment_count`:
+  - `generated_at` missing or `null`, or `source_segment_count` 0: the map has never been generated, was cleared with the session, or was generated from an empty timeline. The page shows **No geographic map yet** with the audio → timeline → map steps.
+  - `generated_at` set and `source_segment_count` above 0: generation read timeline events but found no places. The page shows **No places found** with the number of timeline events it read.
+
+  Both states link to the timeline.
 - **Show sample demo** switches to `/map?demo=sample`. Opening this URL directly skips the initial map request. The page labels the data as invented, disables generation, and makes no map API calls in sample mode.
 - **Use session data** removes the demo query parameter and loads the backend map again. The fixture never enters the map store or API client.
 - **Back to session** returns to `/home`. The existing login guard applies in both modes.
@@ -37,7 +45,7 @@ Both GET and POST return a direct `MapData` JSON object synchronously; there is 
 
 | Object | Fields |
 | --- | --- |
-| MapData | `nodes: MapNode[]`, `edges: MapEdge[]`, `source_segment_count: number` |
+| MapData | `nodes: MapNode[]`, `edges: MapEdge[]`, `source_segment_count: number`, `generated_at?: string \| null` |
 | MapNode | `id: string`, `name: string`, `mentions: number`, `first_seen: number`, `last_seen: number` |
 | MapEdge | `id: string`, `source: string`, `target: string`, `relation: MapRelation`, `evidence: string`, `timestamp: number` |
 
@@ -50,7 +58,7 @@ north_of, south_of, east_of, west_of, near,
 inside, contains, connected_to, travelled_to
 ```
 
-Empty arrays and a zero count represent an empty stored map. HTTP 404 is reported as API unavailable. Requests use the backend address selected in the session.
+Empty arrays represent an empty stored map. `source_segment_count` is the number of timeline events the map was built from. `generated_at` is the ISO-8601 UTC time of the last generation. It is `null` before the first generation and after the session's views are cleared, and older backends may omit it. HTTP 404 is reported as API unavailable. Requests use the backend address selected in the session.
 
 ## Automated checks
 

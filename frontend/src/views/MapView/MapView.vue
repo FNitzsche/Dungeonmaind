@@ -12,6 +12,15 @@ const mapStore = useMapStore()
 const sampleMode = computed(() => route.query.demo === 'sample')
 const busy = computed(() => mapStore.loading || mapStore.generating)
 const displayedMap = computed(() => (sampleMode.value ? mapSample : mapStore.mapData))
+const generatedWithoutPlaces = computed(
+  () =>
+    !sampleMode.value &&
+    !!mapStore.mapData?.generated_at &&
+    mapStore.mapData.source_segment_count > 0 &&
+    !mapStore.mapData.nodes.length &&
+    !mapStore.mapData.edges.length,
+)
+const sourceEventCount = computed(() => mapStore.mapData?.source_segment_count ?? 0)
 
 // Explicit URL opt-in permits opening the demo without requesting /map.
 // Sample data never enters the Pinia store or the API client.
@@ -69,6 +78,19 @@ function setSampleMode(sample: boolean): void {
     </section>
 
     <section
+      v-else-if="!sampleMode && mapStore.error && mapStore.errorSource === 'generate'"
+      class="status-panel error-panel"
+      role="alert"
+    >
+      <h2>Could not generate the map</h2>
+      <p>{{ mapStore.error }}</p>
+      <div class="empty-actions">
+        <p>If the backend is running, make sure the timeline has been generated first.</p>
+        <button type="button" @click="mapStore.generateMap">Retry generating</button>
+      </div>
+    </section>
+
+    <section
       v-else-if="!sampleMode && mapStore.error"
       class="status-panel error-panel"
       role="alert"
@@ -79,15 +101,31 @@ function setSampleMode(sample: boolean): void {
       <p>You can also choose Show sample demo to preview invented data.</p>
     </section>
 
+    <section v-else-if="generatedWithoutPlaces" class="status-panel">
+      <h2>No places found</h2>
+      <div class="empty-actions">
+        <p>
+          The map was generated from {{ sourceEventCount }} timeline
+          {{ sourceEventCount === 1 ? 'event' : 'events' }}, but no places were found.
+        </p>
+        <RouterLink class="button-link" :to="{ name: 'timeline' }">Go to the timeline</RouterLink>
+      </div>
+    </section>
+
     <section
       v-else-if="!displayedMap || (!displayedMap.nodes.length && !displayedMap.edges.length)"
       class="status-panel"
     >
       <h2>No geographic map yet</h2>
-      <p>
-        Record or upload a session, then click Generate Map to extract its locations and
-        relationships.
-      </p>
+      <p>The map is built from your session's timeline events. To create it:</p>
+      <div class="empty-actions">
+        <ol class="empty-steps">
+          <li>Record or upload a session's audio.</li>
+          <li>Generate the timeline on the Timeline page.</li>
+          <li>Come back here and click Generate Map.</li>
+        </ol>
+        <RouterLink class="button-link" :to="{ name: 'timeline' }">Go to the timeline</RouterLink>
+      </div>
     </section>
 
     <section
@@ -139,7 +177,8 @@ function setSampleMode(sample: boolean): void {
   overflow-wrap: anywhere;
 }
 
-button {
+button,
+.button-link {
   padding: 0.7rem 1rem;
   border: 1px solid #a67747;
   border-radius: 5px;
@@ -158,7 +197,8 @@ button:disabled {
   cursor: not-allowed;
 }
 
-button:enabled:hover {
+button:enabled:hover,
+.button-link:hover {
   filter: brightness(1.08);
 }
 
@@ -201,6 +241,34 @@ button:focus-visible {
 
 .error-panel {
   color: #7d1d18;
+}
+
+.empty-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.empty-steps {
+  margin: 0;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  font-size: 0.8333rem;
+  text-decoration: none;
+}
+
+.button-link:focus-visible {
+  outline: 3px solid #422918;
+  outline-offset: 2px;
 }
 
 @media (max-width: 760px) {

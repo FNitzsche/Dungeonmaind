@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { reactive } from 'vue'
 
 import { fetchMap, generateMap, parseMapData } from '@/api/mapAPI'
@@ -72,6 +72,16 @@ describe('map API boundary', () => {
     }
   })
 
+  it('passes generated_at through only when present and rejects other types', () => {
+    const empty = { nodes: [], edges: [], source_segment_count: 0 }
+    expect(parseMapData({ ...empty, generated_at: '2026-11-30T10:00:00+00:00' }).generated_at).toBe(
+      '2026-11-30T10:00:00+00:00',
+    )
+    expect(parseMapData({ ...empty, generated_at: null }).generated_at).toBeNull()
+    expect('generated_at' in parseMapData(empty)).toBe(false)
+    expect(() => parseMapData({ ...empty, generated_at: 1 })).toThrow('unsupported map format')
+  })
+
   it('reports unavailable endpoints and backend validation details', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ detail: 'Not Found' }, { status: 404 }))
     await expect(fetchMap()).rejects.toThrow('not available on this backend yet')
@@ -115,6 +125,20 @@ describe('map store requests', () => {
     },
   )
 
+  it('records which action failed and resets it on the next action', async () => {
+    const store = useMapStore()
+    fetchMock.mockResolvedValueOnce(Response.json({ detail: 'Not Found' }, { status: 404 }))
+    await store.loadMap()
+    expect(store.errorSource).toBe('load')
+    fetchMock.mockResolvedValueOnce(Response.json({ detail: 'Failed' }, { status: 500 }))
+    await store.generateMap()
+    expect(store.errorSource).toBe('generate')
+    fetchMock.mockResolvedValueOnce(Response.json(mapSample))
+    await store.loadMap()
+    expect(store.errorSource).toBeNull()
+    expect(store.error).toBeNull()
+  })
+
   it('clears error and busy state after retrying a failed generation', async () => {
     const store = useMapStore()
     fetchMock.mockResolvedValueOnce(
@@ -134,7 +158,7 @@ describe('map store requests', () => {
 describe('map page modes', () => {
   it('shows explicitly labeled sample data without requests or store contamination', async () => {
     route.query = { demo: 'sample' }
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     expect(wrapper.text()).toContain('Sample demo with fictional locations and evidence.')
     expect(wrapper.text()).toContain('Willowbrook')
     expect(wrapper.get('.generate-button').attributes('disabled')).toBeDefined()
@@ -149,7 +173,7 @@ describe('map page modes', () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ nodes: [], edges: [], source_segment_count: 0 }),
     )
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     expect(wrapper.text()).toContain('Loading the geographic map')
     await flushPromises()
     expect(wrapper.text()).toContain('No geographic map yet')
@@ -165,6 +189,104 @@ describe('map page modes', () => {
     await wrapper.get('.generate-button').trigger('click')
     await flushPromises()
     expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
+    wrapper.unmount()
+  })
+
+  it('explains the audio, timeline, map steps and links to the timeline when the map is empty', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ nodes: [], edges: [], source_segment_count: 0 }),
+    )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No geographic map yet')
+    expect(wrapper.findAll('.empty-steps li').map((step) => step.text())).toEqual([
+      "Record or upload a session's audio.",
+      'Generate the timeline on the Timeline page.',
+      'Come back here and click Generate Map.',
+    ])
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.text()).toBe('Go to the timeline')
+    expect(link.props('to')).toEqual({ name: 'timeline' })
+    wrapper.unmount()
+  })
+
+  it('shows the never-generated steps when generated_at is null', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ nodes: [], edges: [], source_segment_count: 0, generated_at: null }),
+    )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('No geographic map yet')
+    expect(wrapper.findAll('.empty-steps li')).toHaveLength(3)
+    expect(wrapper.text()).not.toContain('No places found')
+    wrapper.unmount()
+  })
+
+  it('says no places were found when a generated map has none', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        nodes: [],
+        edges: [],
+        source_segment_count: 3,
+        generated_at: '2026-11-30T10:00:00+00:00',
+      }),
+    )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No places found')
+    expect(wrapper.text()).toContain(
+      'The map was generated from 3 timeline events, but no places were found.',
+    )
+    expect(wrapper.text()).not.toContain('No geographic map yet')
+    expect(wrapper.find('.empty-steps').exists()).toBe(false)
+    const link = wrapper.getComponent(RouterLinkStub)
+    expect(link.text()).toBe('Go to the timeline')
+    expect(link.props('to')).toEqual({ name: 'timeline' })
+    wrapper.unmount()
+  })
+
+  it('shows the never-generated steps when a generated map read no timeline events', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        nodes: [],
+        edges: [],
+        source_segment_count: 0,
+        generated_at: '2026-11-30T10:00:00+00:00',
+      }),
+    )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('No geographic map yet')
+    expect(wrapper.findAll('.empty-steps li')).toHaveLength(3)
+    expect(wrapper.text()).not.toContain('No places found')
+    expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'timeline' })
+    wrapper.unmount()
+  })
+
+  it('switches from never generated to no places found after Generate Map', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ nodes: [], edges: [], source_segment_count: 0, generated_at: null }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          nodes: [],
+          edges: [],
+          source_segment_count: 2,
+          generated_at: '2026-11-30T10:00:00+00:00',
+        }),
+      )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('No geographic map yet')
+    await wrapper.get('.generate-button').trigger('click')
+    await flushPromises()
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe('POST')
+    expect(wrapper.text()).toContain('No places found')
+    expect(wrapper.text()).toContain('2 timeline events')
+    expect(wrapper.text()).not.toContain('No geographic map yet')
     wrapper.unmount()
   })
 
@@ -184,7 +306,7 @@ describe('map page modes', () => {
       source_segment_count: 2,
     }
     fetchMock.mockImplementation(async () => Response.json(realData))
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     const willowbrook = wrapper
       .findAll('li button')
       .find((button) => button.text() === 'Willowbrook')!
@@ -205,9 +327,48 @@ describe('map page modes', () => {
     wrapper.unmount()
   })
 
+  it('explains a failed generation and retries the POST', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({ nodes: [], edges: [], source_segment_count: 0, generated_at: null }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ detail: 'Map generation failed; previous map retained' }, { status: 500 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          nodes: [],
+          edges: [],
+          source_segment_count: 2,
+          generated_at: '2026-11-30T10:00:00+00:00',
+        }),
+      )
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    await wrapper.get('.generate-button').trigger('click')
+    await flushPromises()
+    const alert = wrapper.get('[role="alert"]')
+    expect(alert.text()).toContain('Could not generate the map')
+    expect(alert.text()).toContain('Map generation failed; previous map retained')
+    expect(alert.text()).toContain(
+      'If the backend is running, make sure the timeline has been generated first.',
+    )
+    expect(alert.text()).not.toContain('Could not retrieve the geographic map')
+    expect(alert.text()).not.toContain('Retry loading')
+    const retry = alert.get('button')
+    expect(retry.text()).toBe('Retry generating')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('POST')
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('No places found')
+    wrapper.unmount()
+  })
+
   it('shows backend errors without silently substituting the fixture', async () => {
     fetchMock.mockResolvedValue(Response.json({ detail: 'Not Found' }, { status: 404 }))
-    const wrapper = mount(MapView)
+    const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).toContain('not available on this backend yet')
     expect(wrapper.text()).not.toContain('Willowbrook')
