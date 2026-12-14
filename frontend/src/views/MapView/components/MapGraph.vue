@@ -311,6 +311,7 @@ onBeforeUnmount(destroyGraph)
               <dd>{{ formatSessionTime(selectedNode.last_seen) }}</dd>
             </div>
           </dl>
+          <slot name="location-actions" :location="selectedNode" />
           <h4>Related evidence</h4>
           <ul v-if="relatedEdges.length" class="evidence-list">
             <li v-for="edge in relatedEdges" :key="edge.id">

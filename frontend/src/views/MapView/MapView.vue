@@ -137,7 +137,17 @@ function setSampleMode(sample: boolean): void {
         {{ displayedMap.nodes.length }} locations · {{ displayedMap.edges.length }} relationships ·
         {{ displayedMap.source_segment_count }} source segments
       </p>
-      <MapGraph :key="sampleMode ? 'sample' : 'session'" :data="displayedMap" />
+      <MapGraph :key="sampleMode ? 'sample' : 'session'" :data="displayedMap">
+        <template v-if="!sampleMode" #location-actions="{ location }">
+          <RouterLink
+            v-if="location.name.trim()"
+            class="button-link"
+            :to="{ name: 'timeline', query: { location: location.name } }"
+          >
+            View timeline events
+          </RouterLink>
+        </template>
+      </MapGraph>
     </section>
   </main>
 </template>

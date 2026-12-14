@@ -161,6 +161,13 @@ describe('map page modes', () => {
     const wrapper = mount(MapView, { global: { stubs: { RouterLink: RouterLinkStub } } })
     expect(wrapper.text()).toContain('Sample demo with fictional locations and evidence.')
     expect(wrapper.text()).toContain('Willowbrook')
+    const location = wrapper
+      .findAll('.index-list button')
+      .find((button) => button.text() === 'Willowbrook')
+    await location?.trigger('click')
+    const details = wrapper.get('.details-panel')
+    expect(details.get('h3').text()).toBe('Willowbrook')
+    expect(details.findComponent(RouterLinkStub).exists()).toBe(false)
     expect(wrapper.get('.generate-button').attributes('disabled')).toBeDefined()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(useMapStore().mapData).toBeNull()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import type {
   TimelineCategory,
@@ -11,9 +11,28 @@ import TimelineEventCard from './TimelineEventCard.vue'
 import TimelineEventModal from './TimelineEventModal.vue'
 
 const router = useRouter()
+const route = useRoute()
 const timelineStore = useTimelineStore()
 
 const selectedEvent = ref<TimelineEvent | null>(null)
+const locationFilter = computed(() => {
+  const location = route.query.location
+  return typeof location === 'string' ? location.trim() : ''
+})
+const visibleEvents = computed(() => timelineStore.filterByLocation(locationFilter.value))
+
+function clearLocationFilter(): void {
+  if (!('location' in route.query)) return
+
+  const query = { ...route.query }
+  delete query.location
+  void router.push({ query, hash: route.hash })
+}
+
+function clearFilters(): void {
+  timelineStore.clearFilters()
+  clearLocationFilter()
+}
 
 const categories: Array<{
   value: TimelineCategory | 'all'
@@ -116,7 +135,7 @@ onMounted(() => {
     
       <article class="summary-card">
         <span>Visible events</span>
-        <strong>{{ timelineStore.filteredEvents.length }}</strong>
+        <strong>{{ visibleEvents.length }}</strong>
         <small>After search and filtering</small>
       </article>
     
@@ -158,10 +177,17 @@ onMounted(() => {
       <button
         type="button"
         class="clear-button"
-        @click="timelineStore.clearFilters"
+        @click="clearFilters"
       >
         Clear filters
       </button>
+
+      <div v-if="locationFilter" class="location-filter">
+        <span>Location: <strong>{{ locationFilter }}</strong></span>
+        <button type="button" class="clear-button" @click="clearLocationFilter">
+          Remove location filter
+        </button>
+      </div>
     </section>
 
     <p
@@ -179,15 +205,15 @@ onMounted(() => {
     </p>
 
     <section
-      v-else-if="timelineStore.filteredEvents.length"
+      v-else-if="visibleEvents.length"
       class="timeline-list"
     >
       <TimelineEventCard
-        v-for="(event, index) in timelineStore.filteredEvents"
+        v-for="(event, index) in visibleEvents"
         :key="event.id"
         :event="event"
         :session-duration="sessionDuration"
-        :is-last="index === timelineStore.filteredEvents.length - 1"
+        :is-last="index === visibleEvents.length - 1"
         @open="selectedEvent = $event"
       />
     </section>
@@ -195,7 +221,10 @@ onMounted(() => {
     <section v-else class="empty-state">
       <div class="empty-icon">📜</div>
       <h2>No timeline events found</h2>
-      <p v-if="timelineStore.events.length">
+      <p v-if="locationFilter">
+        No events match the active filters for {{ locationFilter }}.
+      </p>
+      <p v-else-if="timelineStore.events.length">
         No events match the selected filters.
       </p>
       <p v-else>
@@ -203,6 +232,7 @@ onMounted(() => {
       </p>
 
       <button
+        v-if="!locationFilter"
         type="button"
         class="generate-button"
         :disabled="timelineStore.loading"
@@ -351,6 +381,16 @@ onMounted(() => {
 .timeline-controls label {
   color: #392401;
   font-family: 'MedievalSharp', cursive;
+}
+
+.location-filter {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  color: #392401;
+  overflow-wrap: anywhere;
 }
 
 .timeline-controls input,

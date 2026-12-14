@@ -8,6 +8,10 @@ import {
   type TimelineEvent,
 } from '@/api/timelineAPI'
 
+function normalizeLocation(location: string): string {
+  return location.trim().replace(/\s+/g, ' ').toLowerCase().normalize('NFC')
+}
+
 export const useTimelineStore = defineStore('timeline', () => {
   const events = ref<TimelineEvent[]>([])
   const loading = ref(false)
@@ -40,6 +44,15 @@ export const useTimelineStore = defineStore('timeline', () => {
       return categoryMatches && searchMatches
     })
   })
+
+  function filterByLocation(location: string): TimelineEvent[] {
+    const normalized = normalizeLocation(location)
+    if (!normalized) return filteredEvents.value
+
+    return filteredEvents.value.filter((event) =>
+      event.locations.some((name) => normalizeLocation(name) === normalized),
+    )
+  }
 
   async function loadTimeline(): Promise<void> {
     loading.value = true
@@ -87,6 +100,7 @@ export const useTimelineStore = defineStore('timeline', () => {
     selectedCategory,
     searchQuery,
     filteredEvents,
+    filterByLocation,
     loadTimeline,
     regenerateTimeline,
     clearFilters,

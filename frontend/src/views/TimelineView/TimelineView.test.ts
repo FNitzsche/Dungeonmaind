@@ -1,0 +1,152 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+
+import { fetchMap, generateMap } from '@/api/mapAPI'
+import { fetchTimelineEvents, generateTimeline, type TimelineEvent } from '@/api/timelineAPI'
+import MapView from '@/views/MapView/MapView.vue'
+import TimelineView from './TimelineView.vue'
+
+vi.mock('@/api/mapAPI')
+vi.mock('@/api/timelineAPI')
+
+const location = 'Café & Old Keep'
+const initialUrl = '/timeline?location=Caf%C3%A9+%26+Old+Keep&view=chronicle'
+
+function event(
+  title: string,
+  locations: string[],
+  category: TimelineEvent['category'] = 'travel',
+): TimelineEvent {
+  return {
+    id: title,
+    title,
+    description: `The party talked about ${location}.`,
+    category,
+    start_time: 0,
+    end_time: 30,
+    locations,
+    speakers: [],
+    temporal_entities: [],
+    source_segments: [],
+    created_automatically: true,
+    created_at: '',
+    updated_at: '',
+  }
+}
+
+const events = [
+  event('Arrival', ['Elsewhere', '  CAFE\u0301  &\t OLD KEEP ']),
+  event('Departure', [location]),
+  event('Parley', [location], 'dialogue'),
+  event(`Arrival near ${location}`, [`${location} Annex`]),
+  event('Campfire', []),
+]
+
+let wrapper: VueWrapper
+
+async function openPage(url: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/map', name: 'map', component: MapView },
+      { path: '/timeline', name: 'timeline', component: TimelineView },
+    ],
+  })
+
+  await router.push(url)
+  wrapper = mount(RouterView, { global: { plugins: [createPinia(), router] } })
+  await flushPromises()
+  return router
+}
+
+function visibleTitles(): string[] {
+  return wrapper.findAll('.timeline-row h3').map((heading) => heading.text())
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.mocked(fetchTimelineEvents).mockResolvedValue({ events, total: events.length })
+  vi.mocked(fetchMap).mockResolvedValue({
+    nodes: [{ id: 'keep', name: location, mentions: 2, first_seen: 0, last_seen: 30 }],
+    edges: [],
+    source_segment_count: events.length,
+  })
+})
+
+afterEach(() => wrapper?.unmount())
+
+describe('timeline location filter', () => {
+  it('opens the selected session location on the timeline and restores it from the URL', async () => {
+    const router = await openPage('/map')
+    await wrapper.get('.index-list button').trigger('click')
+    const link = wrapper.get('.details-panel a')
+    expect(link.text()).toBe('View timeline events')
+    await link.trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.query.location).toBe(location)
+    expect(visibleTitles()).toEqual(['Arrival', 'Departure', 'Parley'])
+
+    const url = router.currentRoute.value.fullPath
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('map')
+    router.forward()
+    await flushPromises()
+    expect(visibleTitles()).toEqual(['Arrival', 'Departure', 'Parley'])
+
+    wrapper.unmount()
+    await openPage(url)
+    expect(wrapper.get('.location-filter').text()).toContain(location)
+    expect(visibleTitles()).toEqual(['Arrival', 'Departure', 'Parley'])
+    expect(generateMap).not.toHaveBeenCalled()
+    expect(generateTimeline).not.toHaveBeenCalled()
+  })
+
+  it('combines exact location matching with category and search and supports clearing either way', async () => {
+    const router = await openPage(initialUrl)
+    expect(visibleTitles()).toEqual(['Arrival', 'Departure', 'Parley'])
+    await wrapper.get('select').setValue('travel')
+    expect(visibleTitles()).toEqual(['Arrival', 'Departure'])
+    await wrapper.get('input[type="search"]').setValue('arrival')
+    expect(visibleTitles()).toEqual(['Arrival'])
+
+    await wrapper.get('.location-filter button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'chronicle' })
+    expect(wrapper.find('.location-filter').exists()).toBe(false)
+    expect(visibleTitles()).toEqual(['Arrival', `Arrival near ${location}`])
+
+    router.back()
+    await flushPromises()
+    expect(visibleTitles()).toEqual(['Arrival'])
+    await wrapper.get('.timeline-controls > .clear-button').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ view: 'chronicle' })
+    expect(wrapper.find('.location-filter').exists()).toBe(false)
+    expect(visibleTitles()).toEqual(events.map(({ title }) => title))
+    expect(fetchTimelineEvents).toHaveBeenCalledTimes(1)
+    expect(generateTimeline).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { situation: 'no events at that location', sessionEvents: events },
+    { situation: 'an empty timeline', sessionEvents: [] },
+  ])(
+    'shows the selected location in the empty state with $situation',
+    async ({ sessionEvents }) => {
+      vi.mocked(fetchTimelineEvents).mockResolvedValue({
+        events: sessionEvents,
+        total: sessionEvents.length,
+      })
+      await openPage('/timeline?location=Unknown+Keep')
+      expect(wrapper.get('.empty-state').text()).toContain(
+        'No events match the active filters for Unknown Keep.',
+      )
+      expect(wrapper.get('.location-filter').text()).toContain('Unknown Keep')
+      expect(generateTimeline).not.toHaveBeenCalled()
+    },
+  )
+})
