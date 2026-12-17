@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "description": "Manually labelled D&D transcript examples for comparing timeline event extraction models.",
+  "examples": [
+    {
+      "id": "travel_001",
+      "text": "In the morning, your party leaves River Watch and walks along the northern road towards Stonebridge.",
+      "expected_event": true,
+      "expected_category": "travel",
+      "expected_evidence": "In the morning, your party leaves River Watch and walks along the northern road towards Stonebridge."
+    },
+    {
+      "id": "travel_002",
+      "text": "We travel from River Watch to Stonebridge.",
+      "expected_event": true,
+      "expected_category": "travel",
+      "expected_evidence": "We travel from River Watch to Stonebridge."
+    },
+    {
+      "id": "travel_003",
+      "text": "You arrive at Stonebridge at noon.",
+      "expected_event": true,
+      "expected_category": "travel",
+      "expected_evidence": "You arrive at Stonebridge at noon."
+    },
+    {
+      "id": "travel_004",
+      "text": "We could travel to Emberkeep tomorrow, but not today.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "travel_005",
+      "text": "Today we need to reach Stonebridge.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "combat_001",
+      "text": "A goblin ambushes the party beside the Broken Watch tower.",
+      "expected_event": true,
+      "expected_category": "combat",
+      "expected_evidence": "A goblin ambushes the party beside the Broken Watch tower."
+    },
+    {
+      "id": "combat_002",
+      "text": "Your second attack hits the goblin, and it falls to the ground.",
+      "expected_event": true,
+      "expected_category": "combat",
+      "expected_evidence": "Your second attack hits the goblin, and it falls to the ground."
+    },
+    {
+      "id": "combat_003",
+      "text": "I use great weapon master on my attack.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "combat_004",
+      "text": "The fight is over.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "discovery_001",
+      "text": "Inside the watchtower, you discover an old locked chest.",
+      "expected_event": true,
+      "expected_category": "discovery",
+      "expected_evidence": "Inside the watchtower, you discover an old locked chest."
+    },
+    {
+      "id": "discovery_002",
+      "text": "It leads into a cellar directly below Stonebridge.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "discovery_003",
+      "text": "Do I find any treasure or just rumble?",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "item_001",
+      "text": "After opening it, you find the silver key, and take it into your inventory.",
+      "expected_event": true,
+      "expected_category": "item",
+      "expected_evidence": "After opening it, you find the silver key, and take it into your inventory."
+    },
+    {
+      "id": "item_002",
+      "text": "I did not find or receive an item.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "item_003",
+      "text": "We did not find a magic sword, and no one picked up a shield.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "rest_001",
+      "text": "We decided to rest at Stonebridge before exploring it.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "rest_002",
+      "text": "The party takes a short rest at Stonebridge.",
+      "expected_event": true,
+      "expected_category": "rest",
+      "expected_evidence": "The party takes a short rest at Stonebridge."
+    },
+    {
+      "id": "travel_006",
+      "text": "If they survived, they would travel back to Waterdeep the following morning.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    },
+    {
+      "id": "discovery_004",
+      "text": "They discovered a cave east of the river.",
+      "expected_event": true,
+      "expected_category": "discovery",
+      "expected_evidence": "They discovered a cave east of the river."
+    },
+    {
+      "id": "combat_005",
+      "text": "Two rounds later, a group of goblins attacked from behind a stone wall.",
+      "expected_event": true,
+      "expected_category": "combat",
+      "expected_evidence": "Two rounds later, a group of goblins attacked from behind a stone wall."
+    },
+    {
+      "id": "quest_001",
+      "text": "The prisoners will be sacrificed within three days.",
+      "expected_event": false,
+      "expected_category": null,
+      "expected_evidence": null
+    }
+  ]
+}

@@ -371,33 +371,76 @@ TIMELINE_AI_BATCH_CHARS = 3000
 TIMELINE_AI_CONTEXT_CHARS = 240
 TIMELINE_AI_OUTPUT_TOKENS = 384
 
-BATCH_SYSTEM_PROMPT = """For each input candidate, identify its main completed D&D event.
-Return JSON {"results":[{"id":42,"evidence":3,"category":"travel","locations":["Stonebridge"],
-"temporal_entities":["at noon"]}]} with one result per candidate. Copy each id.
-Evidence is the key of the sentence in CURRENT transcript that proves the event happened.
-Use evidence -1 and category other for chatter, plans, negations or mechanics such as Great Weapon Master.
-Use PREVIOUS and FOLLOWING only as context. Copy places from the selected sentence
-and times from CURRENT transcript."""
+BATCH_SYSTEM_PROMPT = """You are a D&D campaign timeline event extractor.
+
+Process EVERY candidate independently. Each candidate is a separate transcript.
+Never combine candidates or share information between them.
+
+For each candidate:
+- Copy its id exactly.
+- Read ONLY its CURRENT transcript to identify an event.
+- Sentence indices belong ONLY to that candidate.
+- Sentence numbering RESTARTS AT ZERO for every candidate.
+- Never use a sentence index from another candidate.
+- Evidence must be the index of a sentence in that candidate's CURRENT transcript.
+- Use evidence -1 if no completed, important in-world event occurred.
+- Use category other for evidence -1.
+- Only extract locations and times explicitly present in that candidate's CURRENT transcript.
+- PREVIOUS and FOLLOWING are context only. Never use them as evidence.
+
+Return exactly one result for every candidate.
+
+Return JSON in this format:
+{"results":[{"id":0,"evidence":0,"category":"travel","locations":["Stonebridge"],"temporal_entities":["at noon"]}]}
+
+Do not include explanations or markdown."""
 
 
 def _batch_response_format(batch: list[dict]) -> dict:
     string_array = {"type": "array", "items": {"type": "string"}}
+
+    results = []
+
+    for item in batch:
+        valid_evidence = [-1, *item["transcript"].keys()]
+
+        results.append({
+            "type": "object",
+            "additionalProperties": False,
+            "required": [
+                "id",
+                "category",
+                "evidence",
+                "locations",
+                "temporal_entities",
+            ],
+            "properties": {
+                "id": {
+                    "type": "integer",
+                    "enum": [item["id"]],
+                },
+                "category": {
+                    "enum": sorted(VALID_CATEGORIES),
+                },
+                "evidence": {
+                    "type": "integer",
+                    "enum": valid_evidence,
+                },
+                "locations": string_array,
+                "temporal_entities": string_array,
+            },
+        })
+
     return {
         "type": "object",
         "required": ["results"],
         "properties": {
             "results": {
-                "type": "array", "minItems": len(batch), "maxItems": len(batch),
+                "type": "array",
+                "minItems": len(batch),
+                "maxItems": len(batch),
                 "items": {
-                    "type": "object", "additionalProperties": False,
-                    "required": ["id", "category", "evidence", "locations", "temporal_entities"],
-                    "properties": {
-                        "id": {"type": "integer", "enum": [item["id"] for item in batch]},
-                        "category": {"enum": sorted(VALID_CATEGORIES)},
-                        "evidence": {"type": "integer", "minimum": -1},
-                        "locations": string_array,
-                        "temporal_entities": string_array,
-                    },
+                    "anyOf": results,
                 },
             },
         },
@@ -408,6 +451,7 @@ def analyze_timeline_events(
     candidates: list[tuple[str, str]],
     *,
     contexts: list[tuple[str, str, str]] | None = None,
+    model: str | None = None,
 ) -> list[TimelineAIAnalysis | None]:
     """Validate bounded batches against each candidate's own source.
 
@@ -453,12 +497,14 @@ def analyze_timeline_events(
             response = requests.post(
                 f"{OLLAMA_URL}/api/chat",
                 json={
-                    "model": settings.llm_model,
+                    "model": model or settings.llm_model,
                     "messages": [
                         {"role": "system", "content": BATCH_SYSTEM_PROMPT},
                         {"role": "user", "content": prompt},
                     ],
-                    "stream": False, "format": _batch_response_format(batch),
+                    "stream": False,
+                    "think": False,
+                    "format": _batch_response_format(batch),
                     "options": {"temperature": 0.0, "num_predict": TIMELINE_AI_OUTPUT_TOKENS},
                 },
                 timeout=TIMELINE_AI_TIMEOUT,

@@ -43,6 +43,7 @@ export const LLM_OPTIONS = [
   { value: 'hf.co/bartowski/google_gemma-3-1b-it-qat-GGUF:Q5_K_M', label: 'Gemma3-1B' },
   { value: 'hf.co/bartowski/google_gemma-3-12b-it-qat-GGUF:Q5_K_M', label: 'Gemma3-12B' },
   { value: 'hf.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF:Q5_K_M', label: 'Phi4-3.8B' },
+  { value: 'qwen3.5:2b', label: 'Qwen3.5-2B' },
 ]
 
 // Set the default LLM model

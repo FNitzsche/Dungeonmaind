@@ -16,7 +16,8 @@ VALID_MODELS = {
     "hf.co/bartowski/google_gemma-3-1b-it-qat-GGUF:Q5_K_M",
     "hf.co/bartowski/google_gemma-3-12b-it-qat-GGUF:Q5_K_M",
     "hf.co/bartowski/mistralai_Ministral-3-14B-Instruct-2512-GGUF:Q5_K_M",
-    "hf.co/bartowski/mistralai_Ministral-3-3B-Instruct-2512-GGUF:Q5_K_M"
+    "hf.co/bartowski/mistralai_Ministral-3-3B-Instruct-2512-GGUF:Q5_K_M",
+    "qwen3.5:2b",
 }
 
 VALID_TRANS_MODELS = {"base", "medium", "large-v3"}
