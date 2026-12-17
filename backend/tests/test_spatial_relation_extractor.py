@@ -75,7 +75,7 @@ class CueRelationTests(unittest.TestCase):
 
     def test_movement_with_left_and_toward(self):
         self.assertEqual(
-            extract_cue_relations("They left Kraghammer toward the Greyspine Mines.",
+            extract_cue_relations("The party left Kraghammer toward the Greyspine Mines.",
                                   ["Kraghammer", "Greyspine Mines"], allow_travel=True),
             [("Kraghammer", SpatialRelation.travelled_to, "Greyspine Mines")],
         )
@@ -84,7 +84,7 @@ class CueRelationTests(unittest.TestCase):
         cases = [
             ("We made it back to the tavern after leaving Greyspine Manor.",
              ["tavern", "Greyspine Manor"], ("Greyspine Manor", "tavern")),
-            ("They arrived in Neverwinter after the ride from Waterdeep to Neverwinter.",
+            ("The party arrived in Neverwinter after the ride from Waterdeep to Neverwinter.",
              ["Neverwinter", "Waterdeep"], ("Waterdeep", "Neverwinter")),
         ]
         for sentence, places, (origin, destination) in cases:
@@ -269,16 +269,16 @@ class ValidatorTierTests(unittest.TestCase):
         out = extract_relations({0: (self.SENTENCE, ["watchtower", "harbour"])}, llm=llm)
         self.assertEqual(out, {})
 
-    def test_reverse_movement_is_found_in_travel_events(self):
-        # No origin/destination marker here, so tier 1 cannot read the direction.
+    def test_reverse_model_guess_without_movement_evidence_is_rejected(self):
+        # A travel label plus an AI guess cannot establish completed movement
+        # without an origin/destination action in the transcript.
         sentence = "The tavern was our next stop once Greyspine Manor was behind us."
         places = ["tavern", "Greyspine Manor"]
         llm = answers({("Greyspine Manor", "tavern"): "travelled_to"})
 
         out = extract_relations({0: (sentence, places)}, llm=llm, travel={0})
-        self.assertEqual(
-            out[0], [("Greyspine Manor", SpatialRelation.travelled_to, "tavern")]
-        )
+        self.assertEqual(out, {})
+        self.assertEqual(llm.calls, [("tavern", "Greyspine Manor")])
 
         # Outside a travel event the reverse question is never asked.
         quiet = answers({("Greyspine Manor", "tavern"): "travelled_to"})

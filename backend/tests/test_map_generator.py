@@ -207,7 +207,8 @@ class JourneyTests(unittest.TestCase):
         journeys = {(edge.source, edge.target): edge for edge in generate().edges
                     if edge.relation == SpatialRelation.travelled_to}
         self.assertEqual(journeys["waterdeep", "blackwood-forest"].source_event_ids, ["e1"])
-        self.assertEqual(journeys["blackwood-forest", "tavern"].source_event_ids, ["e1", "e3"])
+        # Reaching the tavern does not state departure from Blackwood Forest.
+        self.assertNotIn(("blackwood-forest", "tavern"), journeys)
         # The cave scene is a discovery, not a journey.
         self.assertNotIn(("river", "tavern"), journeys)
 
@@ -257,7 +258,7 @@ class JourneyTests(unittest.TestCase):
         self.assertEqual(journeys, {("waterdeep", "fandolin")})
 
     def test_stated_movement_beats_text_order(self):
-        text = "They arrived in Neverwinter after the ride from Waterdeep to Neverwinter."
+        text = "The party arrived in Neverwinter after the ride from Waterdeep to Neverwinter."
         events = [event("j1", "travel", 0.0, 5.0, ["Neverwinter", "Waterdeep"], text)]
         journeys = edge_set(generate(events, [FakeDocument(text, 0.0, 5.0)]),
                             SpatialRelation.travelled_to)

@@ -29,7 +29,9 @@ two of them relate, in two tiers.
    marks the origin, "to"/"reached" the destination - so "back to the tavern
    after leaving Greyspine Manor" runs Manor -> tavern. It is only tried for
    travel events, because elsewhere it over-fires on sentences like "the road
-   from Waterdeep to Neverwinter was closed".
+   from Waterdeep to Neverwinter was closed". The map-local travel_evidence
+   guards also require party narration and reject plans, abandoned routes,
+   reported NPC movement and historical scenes (issue #80).
 
 2. An LLM validator, off by default. Given one pair of places in one sentence
    it must answer a single SpatialRelation, NON_MAP_RELATION, or NONE. It is
@@ -53,7 +55,8 @@ import urllib.request
 from typing import Iterator
 
 from app.base_models.map_models import SpatialRelation
-from app.functions.timeline.timeline_ai import TRAVEL_ACTION, occurring_clauses
+from app.functions.timeline.timeline_ai import TRAVEL_ACTION
+from app.functions.geographic_mapping.travel_evidence import party_movement_clauses
 
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
@@ -312,9 +315,11 @@ def extract_cue_relations(
 def travel_endpoints(
     sentence: str,
     places: list[str],
+    *,
+    party_context: bool = False,
 ) -> Iterator[tuple[list[str], list[str]]]:
-    """Yield origin and destination mentions in clauses with movement evidence."""
-    for clause in occurring_clauses(sentence):
+    """Yield directional endpoints only for confirmed party movement."""
+    for clause in party_movement_clauses(sentence, party_context=party_context):
         lowered = clause.casefold()
         spans = _place_spans(clause, places)
         if not spans:
@@ -482,10 +487,13 @@ def _validated_relation(
     """Ask about A -> B; confirm directional answers by asking B -> A."""
 
     travelled = SpatialRelation.travelled_to.value
-    travel = travel and any(
-        len({span[2] for span in _place_spans(clause, [place_a, place_b])}) == 2
-        for clause in occurring_clauses(sentence)
-    )
+    # A model may not authorize a route without directional movement evidence.
+    supported = {
+        (origin, destination)
+        for origins, destinations in travel_endpoints(sentence, [place_a, place_b])
+        for origin in origins for destination in destinations
+        if origin != destination
+    } if travel else set()
     answer = parse_validator_answer(llm(sentence, place_a, place_b))
 
     # A compass direction the sentence never mentions is no answer at all.
@@ -496,8 +504,9 @@ def _validated_relation(
     if answer == NO_RELATION:
         # Pairs are asked in text order, but movement often runs the other way
         # ("back to the tavern after leaving Greyspine Manor"). In a travel
-        # event, give the reverse direction one chance.
-        if travel and parse_validator_answer(llm(sentence, place_b, place_a)) == travelled:
+        # event, give the reverse direction one chance only with source evidence.
+        if ((place_b, place_a) in supported
+                and parse_validator_answer(llm(sentence, place_b, place_a)) == travelled):
             return place_b, SpatialRelation.travelled_to, place_a
         return None
 
@@ -512,7 +521,8 @@ def _validated_relation(
 
     if relation == SpatialRelation.travelled_to:
         # Movement both ways in one sentence means the model ignored the order.
-        if not travel or parse_validator_answer(llm(sentence, place_b, place_a)) == travelled:
+        if ((place_a, place_b) not in supported
+                or parse_validator_answer(llm(sentence, place_b, place_a)) == travelled):
             return None
 
     return place_a, relation, place_b

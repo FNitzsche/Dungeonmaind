@@ -79,7 +79,6 @@ class GeographicTranscriptTests(unittest.TestCase):
         self.assertEqual({(e.source, e.relation, e.target) for e in graph.edges}, {
             ("cave", SpatialRelation.east_of, "river"),
             ("village", SpatialRelation.near, "castle-ravenwatch"),
-            ("village", SpatialRelation.travelled_to, "castle-ravenwatch"),
         })
 
     def test_travel_event_does_not_turn_a_plan_or_denial_into_a_trip(self):

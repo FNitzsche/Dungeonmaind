@@ -8,7 +8,7 @@ Pipeline:
         -> transcript sentences around each event that mention 2+ of its places
                                           (map_sources)
         -> stated relations               (spatial_relation_extractor)
-        -> journey edges                  (travel events in time order)
+        -> journey edges                  (explicit, source-confirmed party movement)
         -> MapData
 
 The timeline has already decided what is a place - with exact-span checks and
@@ -42,6 +42,9 @@ from app.functions.geographic_mapping.spatial_relation_extractor import (
     INVERSE,
     extract_relations,
     travel_endpoints,
+)
+from app.functions.geographic_mapping.travel_evidence import (
+    REPORTED_OR_ABORTED, advance_historical_context, party_context_after,
 )
 from app.functions.timeline.timeline_ai import transcript_sentences
 
@@ -149,6 +152,15 @@ def _same_spot(a: str, b: str) -> bool:
     return bool(re.search(rf"\b{re.escape(shorter)}\b", longer))
 
 
+
+def _endpoint_names(names: list[str]) -> list[str]:
+    """Drop longer ASR variants when the same spot has a shorter name."""
+    return [name for name in dict.fromkeys(names) if not any(
+        len(other) < len(name) and _same_spot(name.casefold(), other.casefold())
+        for other in names
+    )]
+
+
 def _fact_key(source: str, relation: SpatialRelation, target: str) -> tuple:
     """
     One key per fact however it was phrased: "A north_of B" and "B south_of A"
@@ -241,7 +253,9 @@ def generate_map(
     found = extract_relations(
         {index: (c.text, c.places) for index, c in enumerate(candidates)},
         llm=relation_llm,
-        travel={index for index, c in enumerate(candidates) if c.travel},
+        # Neighbour windows find static facts, not party movement. Routes below
+        # must come from the travel event's own source, never its neighbours.
+        travel=set(),
     )
 
     facts: dict[tuple, MapEdge] = {}
@@ -291,78 +305,98 @@ def generate_map(
         edge.id: edge for edge in facts.values() if edge.id not in dropped
     }
 
-    # ---- edges: the journey ---------------------------------------------
-    stated_travel = {
-        (edge.source, edge.target)
-        for edge in edges.values()
-        if edge.relation == SpatialRelation.travelled_to
-    }
-    confirmed: set[str] = set()
-    journey: list[tuple[str, bool, str, float, str]] = []
+    # ---- edges: source-confirmed party journeys (issue #80) ---------------
+    # An arrival is not an implicit departure for the next travel event. Keep
+    # only an explicit, unconsumed departure for split departure/arrival text.
+    pending_departure: tuple[str, str, str] | None = None
+    seen_trips: set[tuple] = set()
+    historical_context = False
+    party_context = False
 
-    for event in sorted(located, key=lambda e: e.start_time):
-        if not is_travel_event(event):
-            continue
+    def record_trip(source_id, target_id, evidence, timestamp, event_ids, occurrence):
+        if source_id == target_id or {source_id, target_id} - nodes.keys():
+            return
+        if occurrence in seen_trips:
+            return
+        seen_trips.add(occurrence)
+        edge_id = make_edge_id(source_id, SpatialRelation.travelled_to, target_id)
+        if edge_id in edges:
+            edges[edge_id].count += 1
+            edges[edge_id].source_event_ids.extend(event_ids)
+        else:
+            edges[edge_id] = MapEdge(
+                id=edge_id, source=source_id, target=target_id,
+                relation=SpatialRelation.travelled_to,
+                evidence=evidence[:2000], timestamp=timestamp,
+                source_event_ids=event_ids,
+            )
 
+    for event in sorted(events, key=lambda e: e.start_time):
         event_names = list(dict.fromkeys(canonical(place) for place in event.locations))
         places = list(event_names)
         for name in event_names:
             places.extend(aliases.get(name, []))
-        endpoints: list[tuple[str, bool, str]] = []
-        for sentence in transcript_sentences(_event_text(event)):
-            for origins, destinations in travel_endpoints(sentence, places):
-                endpoints.extend((canonical(place), False, sentence) for place in origins)
-                endpoints.extend((canonical(place), True, sentence) for place in destinations)
-
-        # Within one event, a name inside another name is the same spot, not a
-        # second stop: the timeline once listed both "Waterdeep" and the
-        # transcription slip "Waterdeep Adorn" for one sentence, which drew a
-        # trip from Waterdeep to itself.
-        names = {name.casefold() for name, _, _ in endpoints}
-        stops: set[str] = set()
-        for name, destination, sentence in endpoints:
-            node_id = make_node_id(name)
-            if node_id in stops or any(
-                len(other) < len(name) and _same_spot(name.casefold(), other) for other in names
-            ):
-                continue
-            stops.add(node_id)
-            if node_id in nodes and (not journey or journey[-1][0] != node_id):
-                journey.append((node_id, destination, sentence, event.start_time, event.id))
-
-    for previous, current in zip(journey, journey[1:]):
-        source_id, _, _, _, source_event_id = previous
-        target_id, destination, sentence, timestamp, target_event_id = current
-        if not destination or source_id == target_id:
-            continue
-
-        # Text order is not always travel order ("reached Neverwinter, having
-        # left Waterdeep"); a stated movement the other way wins.
-        if (target_id, source_id) in stated_travel and (source_id, target_id) not in stated_travel:
-            continue
-
-        edge_id = make_edge_id(source_id, SpatialRelation.travelled_to, target_id)
-        existing = edges.get(edge_id)
-        event_ids = [source_event_id, target_event_id]
-
-        if existing is None:
-            edges[edge_id] = MapEdge(
-                id=edge_id,
-                source=source_id,
-                target=target_id,
-                relation=SpatialRelation.travelled_to,
-                evidence=sentence[:2000],
-                timestamp=timestamp,
-                source_event_ids=event_ids,
-            )
-            confirmed.add(edge_id)
+        # A generated summary is not transcript evidence. Prefer attached
+        # transcript segments; fall back only to overlapping original documents.
+        sources = getattr(event, "source_segments", None) or []
+        if sources:
+            text = " ".join(source.text for source in sources)
         else:
-            existing.source_event_ids.extend(event_ids)
-            if edge_id in confirmed:
-                existing.count += 1
-            else:
-                # First journey sighting of a stated movement is the same trip.
-                confirmed.add(edge_id)
+            text = " ".join(segment.text for segment in segments
+                            if segment.start <= event.end_time
+                            and segment.end >= event.start_time)
+        # Non-travel source can open/close a flashback or cancel a pending leg.
+        if not text and not is_travel_event(event):
+            text = _event_text(event)
+        if not text and is_travel_event(event):
+            pending_departure = None
+            party_context = False
+        for sentence in transcript_sentences(text):
+            historical_context = advance_historical_context(sentence, historical_context)
+            if historical_context or REPORTED_OR_ABORTED.search(sentence):
+                pending_departure = None
+                party_context = False
+                continue
+            if not is_travel_event(event):
+                continue
+            endpoints = list(travel_endpoints(sentence, places, party_context=party_context))
+            if not endpoints:
+                pending_departure = None
+                party_context = False
+                continue
+            party_context = True
+            for origins, destinations in endpoints:
+                origins = _endpoint_names([canonical(name) for name in origins])
+                destinations = _endpoint_names([canonical(name) for name in destinations])
+                # Multiple alternatives are ambiguous. Never choose an endpoint
+                # simply because it was the first/last place mentioned.
+                if len(origins) > 1 or len(destinations) > 1:
+                    pending_departure = None
+                    continue
+                if origins and destinations:
+                    source_id, target_id = make_node_id(origins[0]), make_node_id(destinations[0])
+                    event_ids = [event.id]
+                    evidence = sentence
+                    if pending_departure and pending_departure[0] == source_id:
+                        event_ids.insert(0, pending_departure[2])
+                        evidence = pending_departure[1] + " " + sentence
+                    record_trip(source_id, target_id, evidence, event.start_time, event_ids,
+                                (source_id, target_id, sentence, event.start_time))
+                    pending_departure = None
+                elif origins:
+                    pending_departure = (make_node_id(origins[0]), sentence, event.id)
+                elif destinations:
+                    if pending_departure:
+                        source_id, departure, source_event_id = pending_departure
+                        target_id = make_node_id(destinations[0])
+                        record_trip(source_id, target_id, departure + " " + sentence,
+                                    event.start_time, [source_event_id, event.id],
+                                    (source_id, target_id, sentence, event.start_time))
+                    pending_departure = None
+
+            party_context = party_context_after(sentence, party_context)
+            if not party_context:
+                pending_departure = None
 
     for item in chain(nodes.values(), edges.values()):
         item.source_event_ids = sorted(set(item.source_event_ids))
